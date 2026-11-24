@@ -83,13 +83,31 @@ const T = [
       $("f").addEventListener("input", lf);
       function tab(n) {
         ["entry", "dash"].forEach((k) => {
-          $("tab-" + k).hidden = k != n;
-          $("b-" + k).classList.toggle("on", k == n);
+                const isActive = k == n;
+                $("tab-" + k).hidden = !isActive;
+                $("b-" + k).classList.toggle("on", isActive);
+                $("b-" + k).setAttribute("aria-selected", isActive);
+                $("b-" + k).setAttribute("tabindex", isActive ? "0" : "-1");
         });
         scrollTo(0, 0);
       }
       $("b-entry").onclick = () => tab("entry");
       $("b-dash").onclick = () => tab("dash");
+            // Keyboard navigation for tabs
+            document.querySelector(".tabs").addEventListener("keydown", (e) => {
+              const tabs = ["b-entry", "b-dash"];
+              const current = tabs.findIndex((id) => document.getElementById(id) === document.activeElement);
+              if (current === -1) return;
+              let next = current;
+              if (e.key === "ArrowRight") next = (current + 1) % tabs.length;
+              else if (e.key === "ArrowLeft") next = (current - 1 + tabs.length) % tabs.length;
+              else if (e.key === "Home") next = 0;
+              else if (e.key === "End") next = tabs.length - 1;
+              else return;
+              e.preventDefault();
+              document.getElementById(tabs[next]).click();
+              document.getElementById(tabs[next]).focus();
+            });
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -332,8 +350,16 @@ const T = [
         list();
       }
 
-      // export/import
-      $("ex").onclick = () => {
+      // export/import (both tabs)
+            $("ex-entry").onclick = () => {
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(
+                new Blob([JSON.stringify(E, null, 1)], { type: "application/json" }),
+              );
+              a.download = "lab-results.json";
+              a.click();
+            };
+            $("ex-dash").onclick = () => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(
           new Blob([JSON.stringify(E, null, 1)], { type: "application/json" }),
@@ -341,7 +367,7 @@ const T = [
         a.download = "lab-results.json";
         a.click();
       };
-      $("im").onchange = (e) => {
+            $("im-entry").onchange = (e) => {
         const f = e.target.files[0];
         if (!f) return;
         const r = new FileReader();
@@ -360,6 +386,25 @@ const T = [
         };
         r.readAsText(f);
       };
+                  $("im-dash").onchange = (e) => {
+                    const f = e.target.files[0];
+                    if (!f) return;
+                    const r = new FileReader();
+                    r.onload = () => {
+                      try {
+                        const d = JSON.parse(r.result);
+                        if (!Array.isArray(d)) throw 0;
+                        if (confirm("Replace current data with imported file?")) {
+                          E = d;
+                          save();
+                          render();
+                        }
+                      } catch (x) {
+                        alert("Invalid file");
+                      }
+                    };
+                    r.readAsText(f);
+                  };
       clearForm();
       save();
       render();

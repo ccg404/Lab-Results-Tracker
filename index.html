@@ -17,7 +17,7 @@
   <body>
     <main>
       <header class="hero">
-        <div class="logo">
+        <div class="logo" aria-label="RenalCare Tracker logo">
           <svg
             viewBox="0 0 24 24"
             width="26"
@@ -27,6 +27,7 @@
             stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
+            aria-hidden="true"
           >
             <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
             <path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" />
@@ -39,11 +40,11 @@
           </p>
         </div>
       </header>
-      <nav class="tabs">
-        <button id="b-entry">Lab entry</button
+      <nav class="tabs" role="tablist" aria-label="Main navigation">
+        <button id="b-entry" role="tab" aria-selected="false" aria-controls="tab-entry" tabindex="-1">Lab entry</button
         ><button id="b-dash" class="on">Trends &amp; dashboard</button>
       </nav>
-      <section id="tab-entry" hidden>
+      <section id="tab-entry" role="tabpanel" aria-labelledby="b-entry" hidden>
         <div class="card">
           <h2 id="ft">New laboratory panel entry</h2>
           <div class="row">
@@ -67,14 +68,14 @@
           <h2>Entries</h2>
           <div id="ls"></div>
           <div class="row" style="margin-top: 10px">
-            <button id="ex">Export JSON</button>
+                      <button id="ex-entry">Export JSON</button>
             <label class="row"
-              >Import <input type="file" id="im" accept=".json"
+                        >Import <input type="file" id="im-entry" accept=".json"
             /></label>
           </div>
         </div>
       </section>
-      <section id="tab-dash">
+      <section id="tab-dash" role="tabpanel" aria-labelledby="b-dash">
         <div class="card">
           <h2>Latest snapshot <span class="rng" id="sd"></span></h2>
           <div class="row" style="align-items: flex-start; gap: 20px">
@@ -121,9 +122,9 @@
           <h2>
             Compare results
           <div class="row" style="margin-top: 10px">
-            <button id="ex">Export JSON</button>
+                      <button id="ex-dash">Export JSON</button>
             <label class="row">
-              Import <input type="file" id="im" accept=".json" />
+                        Import <input type="file" id="im-dash" accept=".json" />
             </label>
             <button id="img-upload">Upload Image</button>
             <input type="file" id="img-input" accept="image/*" style="display: none;" />
@@ -133,13 +134,17 @@
           <div class="sc" id="cmp"></div>
         </div>
       </section>
-      <p class="sub">
-        Data stays in this browser only; use Export to back it up. Reference
-        ranges are from Cagayan de Oro Medical Center. Not medical advice —
-        review results with the doctor.
-      </p>
+            <footer>
+              <p class="sub">
+                Data stays in this browser only; use Export to back it up. Reference
+                ranges are from Cagayan de Oro Medical Center. Not medical advice —
+                review results with the doctor.
+              </p>
+            </footer>
       <div id="toast"></div>
     </main>
     <script src="script.js"></script>
   </body>
 </html>
+
+

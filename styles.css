@@ -74,8 +74,8 @@ h2 {
   align-items: center;
   margin: 8px 0 16px;
   padding: 16px;
-  background: var(--onbg);
-  color: var(--ontx);
+  background: var(--bg);
+  color: var(--tx);
   border: 3px solid var(--bd);
   box-shadow: 8px 8px 0 var(--ac);
 }
@@ -162,6 +162,19 @@ button:focus-visible {
   background: var(--y);
   color: #000;
 }
+
+/* Comprehensive focus-visible for all interactive elements */
+a:focus-visible,
+[role="tab"]:focus-visible,
+[role="button"]:focus-visible,
+input[type="file"]:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--bd);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--y);
+}
+
 button {
   cursor: pointer;
   font-weight: 700;
