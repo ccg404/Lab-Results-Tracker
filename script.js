@@ -45,6 +45,13 @@ const T = [
       }
       const flag = (v, t) =>
         v == null ? "" : v < t[3] ? "L" : v > t[4] ? "H" : "";
+      const critChecks = (v) => {
+        const out = [];
+        if (v.k != null && (v.k > 6.0 || v.k < 3.0)) out.push(`Potassium (K): ${v.k} mmol/L`);
+        if (v.hgb != null && v.hgb < 8.0) out.push(`Hemoglobin (Hgb): ${v.hgb} g/dL`);
+        if (v.phos != null && (v.phos > 7.0 || v.phos < 2.0)) out.push(`Phosphorus: ${v.phos} mg/dL`);
+        return out;
+      };
       const fmt = (v) =>
         v == null
           ? "–"
@@ -66,7 +73,7 @@ const T = [
             h += `<div class="fg"><div class="fgt">${t[0]}</div>`;
             o = true;
           } else
-            h += `<div class="tr"><label for="i_${t[0]}">${t[1]}<small>${fmt(t[3])} – ${fmt(t[4])}</small></label><input type="number" inputmode="decimal" step="any" id="i_${t[0]}" placeholder="—"><span class="u">${t[2]}</span><span class="fl" id="fl_${t[0]}"></span></div>`;
+            h += `<div class="tr"><label for="i_${t[0]}">${t[1]}<small>${fmt(t[3])} – ${fmt(t[4])}</small></label><input type="number" inputmode="decimal" step="any" id="i_${t[0]}" name="${t[0]}" placeholder="—" aria-describedby="fl_${t[0]}"><span class="u">${t[2]}</span><span class="fl" id="fl_${t[0]}" aria-live="polite"></span></div>`;
         });
         return h + "</div>";
       })();
@@ -108,11 +115,12 @@ const T = [
               document.getElementById(tabs[next]).click();
               document.getElementById(tabs[next]).focus();
             });
-      function toast(m) {
+      function toast(m, type = "info") {
         const t = $("toast");
-        t.textContent = m;
-        t.classList.add("on");
-        setTimeout(() => t.classList.remove("on"), 1800);
+              t.textContent = m;
+              t.className = "on " + type;
+              t.setAttribute("role", type === "critical" || type === "error" ? "alert" : "status");
+              setTimeout(() => t.classList.remove("on"), type === "critical" ? 5000 : 1800);
       }
       $("ts").innerHTML = TS.map(
         (t) => `<option value="${t[0]}">${t[1]}</option>`,
@@ -127,19 +135,25 @@ const T = [
         lf();
       }
       $("cl").onclick = clearForm;
-      $("sv").onclick = () => {
+      $("entry-form").onsubmit = (event) => {
+        event.preventDefault();
         const d = $("d").value;
         if (!d) {
-          alert("Pick a date");
+          $("date-error").hidden = false;
+          $("d").setAttribute("aria-invalid", "true");
+          $("d").focus();
           return;
         }
+        $("date-error").hidden = true;
+        $("d").setAttribute("aria-invalid", "false");
         const v = {};
         TS.forEach((t) => {
           const x = $("i_" + t[0]).value;
           if (x !== "") v[t[0]] = parseFloat(x);
         });
         if (!Object.keys(v).length) {
-          alert("Enter at least one value");
+          toast("Enter at least one lab value", "warning");
+          $("i_" + TS[0][0]).focus();
           return;
         }
         const o = {
@@ -153,7 +167,15 @@ const T = [
         save();
         clearForm();
         render();
-        toast("Entry saved");
+        toast("Entry saved", "success");
+
+        // Critical value checks
+        const krit = critChecks(v);
+        if (krit.length > 0) {
+          setTimeout(() => {
+            toast(`CRITICAL VALUE ALERT: ${krit.join(", ")}`, "critical");
+          }, 1900);
+        }
       };
       function edit(id) {
         const e = E.find((x) => x.id == id);
@@ -177,17 +199,17 @@ const T = [
       function cmp() {
         const c = E.slice(-8);
         if (!c.length) {
-          $("cmp").innerHTML = "<p class='rng'>No entries yet.</p>";
+          $("cmp").innerHTML = "<p class='rng'>No entries yet. Add a result in Lab entry.</p>";
           return;
         }
-        let h = `<table><tr><th>Test</th><th>Range</th>${c.map((e) => `<th>${fd(e.date)}${e.rm ? `<div class="rng">${e.rm}</div>` : ""}</th>`).join("")}</tr>`;
+        let h = `<table><caption>Latest 8 laboratory entries</caption><thead><tr><th scope="col">Test</th><th scope="col">Range</th>${c.map((e) => `<th scope="col">${fd(e.date)}${e.rm ? `<div class="rng">${e.rm}</div>` : ""}</th>`).join("")}</tr></thead><tbody>`;
         T.forEach((t) => {
           if (t.length == 1) {
             h += `<tr><td colspan="${c.length + 2}" style="color:var(--ac);font-weight:600">${t[0]}</td></tr>`;
             return;
           }
           h +=
-            `<tr><td>${t[1]} <span class="rng">${t[2]}</span></td><td class="rng">${fmt(t[3])}–${fmt(t[4])}</td>` +
+            `<tr><th scope="row">${t[1]} <span class="rng">${t[2]}</span></th><td class="rng">${fmt(t[3])}–${fmt(t[4])}</td>` +
             c
               .map((e) => {
                 const v = e.v[t[0]],
@@ -197,7 +219,7 @@ const T = [
               .join("") +
             "</tr>";
         });
-        $("cmp").innerHTML = h + "</table>";
+        $("cmp").innerHTML = h + "</tbody></table>";
       }
 
       // chart
@@ -211,7 +233,9 @@ const T = [
         }));
         const s = $("ch");
         if (!p.length) {
-          s.innerHTML = `<text x="320" y="125" text-anchor="middle" fill="currentColor" opacity=".6">No data for this test</text>`;
+          s.setAttribute("role", "img");
+          s.setAttribute("aria-label", `No trend data available for ${t[1]}`);
+          s.innerHTML = `<title>No trend data for ${t[1]}</title><text x="320" y="125" text-anchor="middle" fill="currentColor" opacity=".6">No data for this test</text>`;
           $("st").innerHTML = "";
           return;
         }
@@ -248,7 +272,9 @@ const T = [
           if (i % step == 0)
             o += `<text x="${X(i)}" y="${H - 12}" text-anchor="middle" font-size="11" fill="var(--mut)">${fd(a.d)}</text>`;
         });
-        s.innerHTML = o;
+        s.setAttribute("role", "img");
+        s.setAttribute("aria-label", `${t[1]} trend, ${p.length} recorded ${p.length === 1 ? "result" : "results"}`);
+        s.innerHTML = `<title>${t[1]} trend</title>${o}`;
         const hi = p.filter((a) => a.v > t[4]).length,
           lo = p.filter((a) => a.v < t[3]).length,
           last = p[p.length - 1],
@@ -287,6 +313,8 @@ const T = [
           $("sn").innerHTML = "<p class='rng'>No entries yet.</p>";
           $("dn").innerHTML = "<p class='rng'>0/0 in range</p>";
           $("sd").textContent = "";
+          $("ch").setAttribute("role", "img");
+          $("ch").setAttribute("aria-label", "No trend data available");
           $("ch").innerHTML = "<text x='320' y='125' text-anchor='middle' fill='currentColor' opacity='.6'>No data available</text>";
           $("st").innerHTML = "";
           $("sp").innerHTML = "<p class='rng'>No trends available</p>";
@@ -339,10 +367,27 @@ const T = [
             Y = (v) => 4 + ((mx - v) * 32) / (mx - mn),
             last = p[p.length - 1],
             f = flag(last, t);
-          return `<div onclick="$('ts').value='${t[0]}';chart();$('ch').scrollIntoView({behavior:'smooth',block:'center'})" style="cursor:pointer;border:3px solid var(--bd);background:var(--card);padding:6px 8px;box-shadow:3px 3px 0 var(--bd)"><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span>${t[1]}</span><span class="${f}">${fmt(last)}</span></div><svg viewBox="0 0 120 40"><rect x="0" y="${Y(t[4])}" width="120" height="${Math.max(1, Y(t[3]) - Y(t[4]))}" fill="var(--band)"/><polyline fill="none" stroke="var(--tx)" stroke-width="2" points="${p.map((v, i) => X(i) + "," + Y(v)).join(" ")}"/>${p.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.5" fill="${colOf(flag(v, t))}"/>`).join("")}</svg></div>`;
+          return `<button type="button" class="spark-card" data-test="${t[0]}" aria-label="Open ${t[1]} trend"><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span>${t[1]}</span><span class="${f}">${fmt(last)}</span></div><svg aria-hidden="true" viewBox="0 0 120 40"><rect x="0" y="${Y(t[4])}" width="120" height="${Math.max(1, Y(t[3]) - Y(t[4]))}" fill="var(--band)"/><polyline fill="none" stroke="var(--tx)" stroke-width="2" points="${p.map((v, i) => X(i) + "," + Y(v)).join(" ")}"/>${p.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.5" fill="${colOf(flag(v, t))}"/>`).join("")}</svg></button>`;
         }).join("");
+        document.querySelectorAll(".spark-card").forEach((button) => {
+          button.onclick = () => {
+            $("ts").value = button.dataset.test;
+            chart();
+            $("ch").scrollIntoView({ behavior: "smooth", block: "center" });
+          };
+        });
+      }
+      function critBanner() {
+        const el = $("crit");
+        const e = E[E.length - 1];
+        if (!e) { el.hidden = true; return; }
+        const krit = critChecks(e.v);
+        if (!krit.length) { el.hidden = true; return; }
+        el.innerHTML = `<strong>Critical values in latest entry (${fd(e.date)})</strong><ul>${krit.map((k) => `<li>${k}</li>`).join("")}</ul>`;
+        el.hidden = false;
       }
       function render() {
+        critBanner();
         snap();
         spark();
         cmp();
@@ -381,7 +426,7 @@ const T = [
               render();
             }
           } catch (x) {
-            alert("Invalid file");
+            toast("Import failed: choose a valid lab-results JSON file", "error");
           }
         };
         r.readAsText(f);
@@ -400,7 +445,7 @@ const T = [
                           render();
                         }
                       } catch (x) {
-                        alert("Invalid file");
+                        toast("Import failed: choose a valid lab-results JSON file", "error");
                       }
                     };
                     r.readAsText(f);
@@ -409,56 +454,3 @@ const T = [
       save();
       render();
       tab("dash");
-      // Image upload functionality
-      $("img-upload").onclick = () => $("img-input").click();
-      $("img-input").onchange = async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-
-        // Create a preview of the uploaded image
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const img = new Image();
-          img.onload = () => {
-            // Display the image preview
-            const preview = document.createElement("div");
-            preview.style.marginTop = "20px";
-            preview.innerHTML = `<h3>Image Preview</h3><img src="${img.src}" style="max-width: 100%; height: auto;">`;
-            $("tab-entry").appendChild(preview);
-          };
-          img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
-
-        // Process the image to extract text
-        try {
-          toast("Processing image...");
-          // In a real implementation, you would use a library like Tesseract.js here
-          // For this example, we'll simulate processing
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          toast("Image processing complete!");
-
-          // Simulate extracted data
-          const extractedData = {
-            date: new Date().toISOString().slice(0, 10),
-            rm: "Extracted from image",
-            v: {
-              wbc: 5000,
-              rbc: 4.5,
-              hgb: 14.0,
-              // Add more simulated data as needed
-            }
-          };
-
-          // Add the extracted data to the entries
-          E.push({
-            id: "img-" + Date.now(),
-            ...extractedData
-          });
-          save();
-          render();
-          toast("Data extracted from image and added to entries");
-        } catch (error) {
-          toast("Error processing image: " + error.message);
-        }
-      };

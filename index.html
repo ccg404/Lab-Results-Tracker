@@ -15,7 +15,8 @@
    <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <main>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <main id="main-content" tabindex="-1">
       <header class="hero">
         <div class="logo" aria-label="RenalCare Tracker logo">
           <svg
@@ -41,16 +42,17 @@
         </div>
       </header>
       <nav class="tabs" role="tablist" aria-label="Main navigation">
-        <button id="b-entry" role="tab" aria-selected="false" aria-controls="tab-entry" tabindex="-1">Lab entry</button
-        ><button id="b-dash" class="on">Trends &amp; dashboard</button>
+        <button type="button" id="b-entry" role="tab" aria-selected="false" aria-controls="tab-entry" tabindex="-1">Lab entry</button
+        ><button type="button" id="b-dash" class="on" role="tab" aria-selected="true" aria-controls="tab-dash" tabindex="0">Trends &amp; dashboard</button>
       </nav>
       <section id="tab-entry" role="tabpanel" aria-labelledby="b-entry" hidden>
+        <form id="entry-form" novalidate>
         <div class="card">
           <h2 id="ft">New laboratory panel entry</h2>
           <div class="row">
-            <label class="fld">Date<input type="date" id="d" /></label
+            <label class="fld">Date<input type="date" id="d" name="date" required aria-describedby="date-error" /><span id="date-error" class="field-error" hidden>Choose a date.</span></label
             ><label class="fld" style="flex: 1; min-width: 180px"
-              >Remarks<input id="rm" list="rml" placeholder="Pre-HD Session"
+              >Remarks<input id="rm" name="remarks" list="rml" placeholder="Pre-HD Session"
             /></label>
           </div>
           <datalist id="rml">
@@ -61,21 +63,23 @@
         </div>
         <div id="f"></div>
         <div class="bar">
-          <button id="cl">Clear</button
-          ><button class="p" id="sv">Save entry</button>
+          <button type="button" id="cl">Clear</button
+          ><button type="submit" class="p" id="sv">Save entry</button>
         </div>
+        </form>
         <div class="card">
           <h2>Entries</h2>
           <div id="ls"></div>
           <div class="row" style="margin-top: 10px">
-                      <button id="ex-entry">Export JSON</button>
+                      <button type="button" id="ex-entry">Export JSON</button>
             <label class="row"
-                        >Import <input type="file" id="im-entry" accept=".json"
+                        >Import <input type="file" id="im-entry" accept=".json" aria-label="Import lab entries"
             /></label>
           </div>
         </div>
       </section>
       <section id="tab-dash" role="tabpanel" aria-labelledby="b-dash">
+        <div id="crit" class="crit" hidden></div>
         <div class="card">
           <h2>Latest snapshot <span class="rng" id="sd"></span></h2>
           <div class="row" style="align-items: flex-start; gap: 20px">
@@ -99,7 +103,7 @@
         <div class="card">
           <h2>Trend</h2>
           <div class="row" style="margin-bottom: 8px">
-            <select id="ts"></select
+            <select id="ts" aria-label="Select laboratory trend"></select
             ><span class="rng" id="tr"></span>
           </div>
           <svg id="ch" viewBox="0 0 640 250"></svg>
@@ -121,17 +125,15 @@
         <div class="card">
           <h2>
             Compare results
+            <span class="rng">(latest 8 dates; H = high, L = low)</span>
+          </h2>
           <div class="row" style="margin-top: 10px">
                       <button id="ex-dash">Export JSON</button>
             <label class="row">
-                        Import <input type="file" id="im-dash" accept=".json" />
+                        Import <input type="file" id="im-dash" accept=".json" aria-label="Import lab entries" />
             </label>
-            <button id="img-upload">Upload Image</button>
-            <input type="file" id="img-input" accept="image/*" style="display: none;" />
           </div>
-            <span class="rng">(latest 8 dates; H = high, L = low)</span>
-          </h2>
-          <div class="sc" id="cmp"></div>
+          <div class="sc" id="cmp" role="region" aria-label="Compare lab results" tabindex="0"></div>
         </div>
       </section>
             <footer>
@@ -141,7 +143,7 @@
                 review results with the doctor.
               </p>
             </footer>
-      <div id="toast"></div>
+      <div id="toast" role="status" aria-live="polite"></div>
     </main>
     <script src="script.js"></script>
   </body>
