@@ -43,6 +43,7 @@
       </header>
       <nav class="tabs" role="tablist" aria-label="Main navigation">
         <button type="button" id="b-entry" role="tab" aria-selected="false" aria-controls="tab-entry" tabindex="-1">Lab entry</button
+        ><button type="button" id="b-bp" role="tab" aria-selected="false" aria-controls="tab-bp" tabindex="-1">Blood pressure</button
         ><button type="button" id="b-dash" class="on" role="tab" aria-selected="true" aria-controls="tab-dash" tabindex="0">Trends &amp; dashboard</button>
       </nav>
       <section id="tab-entry" role="tabpanel" aria-labelledby="b-entry" hidden>
@@ -78,8 +79,73 @@
           </div>
         </div>
       </section>
+      <section id="tab-bp" role="tabpanel" aria-labelledby="b-bp" hidden>
+        <form id="bp-form" novalidate>
+          <div class="card">
+            <h2 id="bp-ft">New blood pressure reading</h2>
+            <div class="row">
+              <label class="fld" style="flex: 2; min-width: 220px">Date &amp; time<input type="datetime-local" id="bp-dt" name="datetime" required aria-invalid="false" data-error="bp-dt-error" /><span id="bp-dt-error" class="field-error" hidden>Choose date and time.</span></label>
+              <label class="fld" style="flex: 1; min-width: 150px">Arm
+                <select id="bp-arm" name="arm">
+                  <option value="Left">Left</option>
+                  <option value="Right">Right</option>
+                </select>
+              </label>
+              <label class="fld" style="flex: 1.5; min-width: 180px">Position
+                <select id="bp-pos" name="position">
+                  <option value="Sitting, rested 5+ min">Sitting, rested 5+ min</option>
+                  <option value="Sitting, not rested">Sitting, not rested</option>
+                  <option value="Lying">Lying</option>
+                  <option value="Standing">Standing</option>
+                </select>
+              </label>
+            </div>
+            <div class="row" style="margin-top: 12px">
+              <label class="fld" style="flex: 1; min-width: 130px">SYS (mmHg)<input type="number" id="bp-sys" name="sys" min="60" max="260" step="1" required placeholder="120" aria-invalid="false" data-error="bp-sys-error" /><span id="bp-sys-error" class="field-error" hidden>Enter a whole number from 60 to 260.</span></label>
+              <label class="fld" style="flex: 1; min-width: 130px">DIA (mmHg)<input type="number" id="bp-dia" name="dia" min="30" max="180" step="1" required placeholder="80" aria-invalid="false" data-error="bp-dia-error" /><span id="bp-dia-error" class="field-error" hidden>Enter a whole number from 30 to 180.</span></label>
+              <label class="fld" style="flex: 1; min-width: 130px">Pulse (bpm)<input type="number" id="bp-pulse" name="pulse" min="30" max="220" step="1" placeholder="72" aria-invalid="false" data-error="bp-pulse-error" /><span id="bp-pulse-error" class="field-error" hidden>Enter a whole number from 30 to 220.</span></label>
+              <label class="fld" style="flex: 1.5; min-width: 180px">Session / Tag
+                <input id="bp-tag" name="tag" list="bptl" placeholder="Pre-HD Session" />
+              </label>
+            </div>
+            <datalist id="bptl">
+              <option value="Pre-HD Session"></option>
+              <option value="Post-HD Session"></option>
+              <option value="Routine"></option>
+            </datalist>
+            <div class="row" style="margin-top: 12px">
+              <label class="fld" style="flex: 1; min-width: 250px">Notes<input id="bp-note" name="note" placeholder="Optional notes..." /></label>
+            </div>
+            <div id="bp-live-status" class="row" style="margin-top: 12px; font-weight: 700;" aria-live="polite"></div>
+            <div id="bp-error-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+          </div>
+          <div class="bar">
+            <button type="button" id="bp-cl">Clear</button>
+            <button type="submit" class="p" id="bp-sv">Save BP reading</button>
+          </div>
+        </form>
+        <div class="card">
+          <h2>Blood pressure log</h2>
+          <div class="row" style="margin-bottom: 10px; justify-content: space-between;">
+            <button type="button" id="bp-show-all" class="s">Show all history</button>
+            <span class="rng" id="bp-count-info"></span>
+          </div>
+          <div id="bp-ls"></div>
+          <div class="row" style="margin-top: 10px">
+            <button type="button" id="ex-bp">Export JSON</button>
+            <label class="row">Import <input type="file" id="im-bp" accept=".json" aria-label="Import BP entries" /></label>
+          </div>
+        </div>
+      </section>
       <section id="tab-dash" role="tabpanel" aria-labelledby="b-dash">
         <div id="crit" class="crit" hidden></div>
+        <div class="card">
+          <h2>Latest blood pressure <span class="rng" id="bp-sd"></span></h2>
+          <div class="row" style="align-items: flex-start; gap: 20px">
+            <div id="bp-main" style="min-width: 200px; flex: 1;"></div>
+            <div id="bp-avg" style="min-width: 200px; flex: 1;"></div>
+          </div>
+        </div>
         <div class="card">
           <h2>Latest snapshot <span class="rng" id="sd"></span></h2>
           <div class="row" style="align-items: flex-start; gap: 20px">
@@ -111,10 +177,30 @@
         </div>
 
         <div class="card">
+          <h2>Blood pressure trend</h2>
+          <div class="row" style="margin-bottom: 8px">
+            <label class="fld" for="bp-ts">Series
+              <select id="bp-ts" aria-label="Select blood pressure trend">
+                <option value="pressure">SYS + DIA</option>
+                <option value="pulse">Pulse</option>
+              </select>
+            </label>
+            <span class="rng" id="bp-tr"></span>
+          </div>
+          <svg id="bp-ch" viewBox="0 0 640 250"></svg>
+          <div class="chips row" id="bp-st" style="margin-top: 8px"></div>
+        </div>
+
+        <div class="card">
           <h2>
             All trends at a glance
             <span class="rng">(tap one to open it above)</span>
           </h2>
+          <div class="row trend-filters" role="group" aria-label="Filter trends by result type">
+            <button type="button" class="s trend-filter on" data-trend-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="s trend-filter" data-trend-filter="lab" aria-pressed="false">Lab</button>
+            <button type="button" class="s trend-filter" data-trend-filter="bp" aria-pressed="false">Blood pressure</button>
+          </div>
           <div
             id="sp"
             class="grid"
@@ -127,7 +213,7 @@
             Compare results
             <span class="rng">(latest 8 dates; H = high, L = low)</span>
           </h2>
-          <div class="row" style="margin-top: 10px">
+          <div class="row" style="margin-top: 10px; padding-bottom: 20px;">
                       <button id="ex-dash">Export JSON</button>
             <label class="row">
                         Import <input type="file" id="im-dash" accept=".json" aria-label="Import lab entries" />
@@ -145,8 +231,9 @@
             </footer>
       <div id="toast" role="status" aria-live="polite"></div>
     </main>
+    <script src="bp-domain.js"></script>
     <script src="script.js"></script>
-  </body>
+</body>
 </html>
 
 

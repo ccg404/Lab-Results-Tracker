@@ -40,6 +40,9 @@ html {
   box-sizing: border-box;
   border-radius: 0;
 }
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
   color: var(--tx);
@@ -88,7 +91,7 @@ h2 {
   background: var(--bg);
   color: var(--tx);
   border: 3px solid var(--bd);
-  box-shadow: 8px 8px 0 var(--ac);
+  box-shadow: 8px 8px 0 var(--bd);
 }
 .logo {
   width: 50px;
@@ -228,6 +231,17 @@ button.s {
   font-size: 0.75rem;
   text-transform: none;
 }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 #f {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
@@ -337,6 +351,24 @@ table caption {
   outline: 3px solid var(--bd);
   outline-offset: 2px;
   box-shadow: 0 0 0 3px var(--y);
+}
+.trend-filters {
+  margin: 0 0 10px;
+  flex-wrap: wrap;
+}
+.trend-filter.on {
+  background: var(--onbg);
+  color: var(--ontx);
+}
+.trend-source {
+  display: inline-block;
+  border: 2px solid var(--bd);
+  background: var(--card);
+  padding: 0 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 table {
   border-collapse: collapse;

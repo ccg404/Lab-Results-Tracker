@@ -30,6 +30,9 @@ const T = [
       const $ = (i) => document.getElementById(i);
       let E = [],
         editId = null;
+      let B = [],
+        bpEditId = null,
+        bpShowAll = false;
       const seed = [];
       try {
         const s = localStorage.getItem("labs");
@@ -89,7 +92,7 @@ const T = [
       }
       $("f").addEventListener("input", lf);
       function tab(n) {
-        ["entry", "dash"].forEach((k) => {
+        ["entry", "bp", "dash"].forEach((k) => {
                 const isActive = k == n;
                 $("tab-" + k).hidden = !isActive;
                 $("b-" + k).classList.toggle("on", isActive);
@@ -99,10 +102,11 @@ const T = [
         scrollTo(0, 0);
       }
       $("b-entry").onclick = () => tab("entry");
+      $("b-bp").onclick = () => tab("bp");
       $("b-dash").onclick = () => tab("dash");
             // Keyboard navigation for tabs
             document.querySelector(".tabs").addEventListener("keydown", (e) => {
-              const tabs = ["b-entry", "b-dash"];
+              const tabs = ["b-entry", "b-bp", "b-dash"];
               const current = tabs.findIndex((id) => document.getElementById(id) === document.activeElement);
               if (current === -1) return;
               let next = current;
@@ -121,6 +125,57 @@ const T = [
               t.className = "on " + type;
               t.setAttribute("role", type === "critical" || type === "error" ? "alert" : "status");
               setTimeout(() => t.classList.remove("on"), type === "critical" ? 5000 : 1800);
+      }
+      const esc = (value) =>
+        String(value ?? "").replace(/[&<>"']/g, (char) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[char],
+        );
+      const dateTimeLocal = (date = new Date()) =>
+        new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 16);
+      const formatBPDate = (datetime) =>
+        new Date(datetime).toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "2-digit",
+          hour: "numeric",
+          minute: "2-digit",
+        });
+      function sortBP() {
+        B.sort((a, b) => Date.parse(a.datetime) - Date.parse(b.datetime));
+      }
+      function saveBP() {
+        sortBP();
+        try {
+          localStorage.setItem("bp", JSON.stringify(B));
+          return true;
+        } catch (error) {
+          toast("Could not save BP readings to this browser.", "error");
+          console.error(error);
+          return false;
+        }
+      }
+      function loadBP() {
+        try {
+          const stored = localStorage.getItem("bp");
+          if (!stored) return;
+          const parsed = JSON.parse(stored);
+          if (!Array.isArray(parsed)) throw new Error("Saved BP data is not a list.");
+          B = BPDomain.sanitizeReadings(parsed);
+          sortBP();
+          if (B.length !== parsed.length)
+            toast("Some saved BP readings were invalid and were skipped.", "warning");
+        } catch (error) {
+          toast("Could not read saved BP data. The stored data was left untouched.", "error");
+          console.error(error);
+        }
       }
       $("ts").innerHTML = TS.map(
         (t) => `<option value="${t[0]}">${t[1]}</option>`,
@@ -195,6 +250,195 @@ const T = [
         }
       }
 
+      const bpFields = [
+        $("bp-dt"),
+        $("bp-sys"),
+        $("bp-dia"),
+        $("bp-pulse"),
+      ];
+      function bpFieldError(input) {
+        if (input.id === "bp-dt")
+          return input.value && !Number.isNaN(Date.parse(input.value))
+            ? ""
+            : "Choose a valid date and time.";
+        if (!input.value) return input.required ? "This value is required." : "";
+        const value = input.valueAsNumber;
+        const min = Number(input.min);
+        const max = Number(input.max);
+        return Number.isInteger(value) && value >= min && value <= max
+          ? ""
+          : `Enter a whole number from ${min} to ${max}.`;
+      }
+      function setBPFieldError(input, message) {
+        const error = $(input.dataset.error);
+        error.hidden = !message;
+        input.setAttribute("aria-invalid", message ? "true" : "false");
+        const ids = (input.getAttribute("aria-describedby") || "")
+          .split(/\s+/)
+          .filter((id) => id && id !== input.dataset.error);
+        if (message) ids.push(input.dataset.error);
+        if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+        else input.removeAttribute("aria-describedby");
+        if (message) error.textContent = message;
+      }
+      let bpAnnounceTimer;
+      let bpAnnouncedField;
+      function announceBPError(input, message) {
+        const announcer = $("bp-error-announcer");
+        if (!message) {
+          if (bpAnnouncedField === input) {
+            clearTimeout(bpAnnounceTimer);
+            announcer.textContent = "";
+            bpAnnouncedField = null;
+          }
+          return;
+        }
+        if (bpAnnouncedField === input) return;
+        clearTimeout(bpAnnounceTimer);
+        const label =
+          input.labels?.[0]?.childNodes[0]?.textContent.trim() || input.name;
+        bpAnnouncedField = input;
+        announcer.textContent = "";
+        bpAnnounceTimer = setTimeout(() => {
+          announcer.textContent = `${label}: ${message}`;
+        }, 500);
+      }
+      function updateBPLive() {
+        const sys = $("bp-sys").valueAsNumber;
+        const dia = $("bp-dia").valueAsNumber;
+        const pulse = $("bp-pulse").valueAsNumber;
+        const summary = [];
+        if (Number.isFinite(sys)) summary.push(`SYS ${sys} ${BPDomain.flags({ sys, dia: 0 }).sys || "OK"}`);
+        if (Number.isFinite(dia)) summary.push(`DIA ${dia} ${BPDomain.flags({ sys: 0, dia }).dia || "OK"}`);
+        if (Number.isFinite(pulse)) summary.push(`Pulse ${pulse} ${BPDomain.flags({ sys: 0, dia: 0, pulse }).pulse || "OK"}`);
+        if (Number.isFinite(sys) && Number.isFinite(dia) && sys <= dia)
+          summary.push("Check: SYS is usually higher than DIA.");
+        $("bp-live-status").textContent = summary.join(" · ");
+      }
+      bpFields.forEach((input) => {
+        input.addEventListener("blur", () => {
+          const error = bpFieldError(input);
+          setBPFieldError(input, error);
+          announceBPError(input, error);
+        });
+        input.addEventListener("focus", () => {
+          announceBPError(input, "");
+        });
+        input.addEventListener("input", () => {
+          if (input.getAttribute("aria-invalid") === "true") {
+            const error = bpFieldError(input);
+            setBPFieldError(input, error);
+            announceBPError(input, error);
+          }
+          updateBPLive();
+        });
+        input.addEventListener("change", () => {
+          const error = bpFieldError(input);
+          setBPFieldError(input, error);
+          announceBPError(input, error);
+        });
+      });
+      function clearBPForm() {
+        clearTimeout(bpAnnounceTimer);
+        $("bp-error-announcer").textContent = "";
+        bpAnnouncedField = null;
+        bpEditId = null;
+        $("bp-ft").textContent = "New blood pressure reading";
+        $("bp-dt").value = dateTimeLocal();
+        $("bp-arm").value = B.length ? B[B.length - 1].arm : "Left";
+        $("bp-pos").value = "Sitting, rested 5+ min";
+        $("bp-sys").value = "";
+        $("bp-dia").value = "";
+        $("bp-pulse").value = "";
+        $("bp-tag").value = "";
+        $("bp-note").value = "";
+        bpFields.forEach((input) => setBPFieldError(input, ""));
+        updateBPLive();
+      }
+      $("bp-cl").onclick = clearBPForm;
+      $("bp-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const invalid = bpFields
+          .map((input) => [input, bpFieldError(input)])
+          .filter(([, error]) => error);
+        bpFields.forEach((input) => {
+          const error = invalid.find(([field]) => field === input)?.[1] || "";
+          setBPFieldError(input, error);
+        });
+        if (invalid.length) {
+          $("bp-live-status").textContent = "Correct the highlighted values before saving.";
+          invalid[0][0].focus();
+          return;
+        }
+        const sys = $("bp-sys").valueAsNumber;
+        const dia = $("bp-dia").valueAsNumber;
+        const pulseInput = $("bp-pulse").value;
+        const previous = [...B].filter((reading) => reading.id !== bpEditId).pop();
+        const arm = $("bp-arm").value;
+        const switchedArm = previous && previous.arm !== arm;
+        const reading = {
+          id: bpEditId || `bp${Date.now()}`,
+          datetime: $("bp-dt").value,
+          sys,
+          dia,
+          ...(pulseInput ? { pulse: $("bp-pulse").valueAsNumber } : {}),
+          arm,
+          pos: $("bp-pos").value,
+          ...($("bp-tag").value.trim() ? { tag: $("bp-tag").value.trim() } : {}),
+          ...($("bp-note").value.trim() ? { note: $("bp-note").value.trim() } : {}),
+        };
+        const previousReadings = B;
+        B = B.filter((item) => item.id !== reading.id);
+        B.push(reading);
+        const saved = saveBP();
+        if (!saved) {
+          B = previousReadings;
+          return;
+        }
+        clearBPForm();
+        render();
+        toast("Blood pressure reading saved", "success");
+        if (switchedArm)
+          setTimeout(
+            () => toast(`Consider using the same arm (${previous.arm}) each time.`, "warning"),
+            1900,
+          );
+        if (sys <= dia)
+          setTimeout(
+            () => toast("Check this reading: SYS is usually higher than DIA.", "warning"),
+            switchedArm ? 3900 : 1900,
+          );
+      });
+      function editBP(id) {
+        const reading = B.find((item) => item.id === id);
+        if (!reading) return;
+        bpEditId = id;
+        $("bp-ft").textContent = "Edit blood pressure reading";
+        $("bp-dt").value = reading.datetime.slice(0, 16);
+        $("bp-arm").value = reading.arm;
+        $("bp-pos").value = reading.pos;
+        $("bp-sys").value = reading.sys;
+        $("bp-dia").value = reading.dia;
+        $("bp-pulse").value = reading.pulse ?? "";
+        $("bp-tag").value = reading.tag || "";
+        $("bp-note").value = reading.note || "";
+        bpFields.forEach((input) => setBPFieldError(input, ""));
+        updateBPLive();
+        tab("bp");
+        $("bp-sys").focus();
+      }
+      function deleteBP(id) {
+        if (!confirm("Delete this blood pressure reading?")) return;
+        const previousReadings = B;
+        B = B.filter((reading) => reading.id !== id);
+        if (!saveBP()) {
+          B = previousReadings;
+          return;
+        }
+        render();
+        toast("Blood pressure reading deleted", "success");
+      }
+
       // compare
       function cmp() {
         const c = E.slice(-8);
@@ -219,6 +463,32 @@ const T = [
               .join("") +
             "</tr>";
         });
+        h +=
+          `<tr><th scope="row">BP average <span class="rng">SYS/DIA · pulse</span></th><td class="rng">mmHg · bpm</td>` +
+          c
+            .map((entry) => {
+              const readings = B.filter(
+                (reading) => reading.datetime.slice(0, 10) === entry.date,
+              );
+              if (!readings.length) return "<td>–</td>";
+              const average = (property) => {
+                const values = readings
+                  .map((reading) => reading[property])
+                  .filter(Number.isFinite);
+                return values.length
+                  ? values.reduce((total, value) => total + value, 0) / values.length
+                  : null;
+              };
+              const sys = average("sys");
+              const dia = average("dia");
+              const pulse = average("pulse");
+              const flags = BPDomain.flags({ sys, dia, pulse });
+              const labels = [...new Set(Object.values(flags).filter(Boolean))];
+              const css = labels.includes("H") ? "H" : labels.includes("L") ? "L" : "";
+              return `<td class="${css}">${Math.round(sys)}/${Math.round(dia)}${pulse == null ? "" : ` · ${Math.round(pulse)}`}${labels.length ? ` ${labels.join("/")}` : ""}</td>`;
+            })
+            .join("") +
+          "</tr>";
         $("cmp").innerHTML = h + "</tbody></table>";
       }
 
@@ -288,6 +558,130 @@ const T = [
       }
       $("ts").onchange = chart;
 
+      function bpChart() {
+        const series = $("bp-ts").value;
+        const isPulse = series === "pulse";
+        const readings = B.filter((reading) => !isPulse || reading.pulse != null);
+        const svg = $("bp-ch");
+        const seriesName = isPulse ? "Pulse" : "Blood pressure";
+        $("bp-tr").textContent = isPulse
+          ? "Reference: 60–100 bpm"
+          : "Normal bands: SYS 90–135 · DIA 60–85 mmHg";
+        if (!readings.length) {
+          svg.setAttribute("role", "img");
+          svg.setAttribute("aria-label", `No ${seriesName.toLowerCase()} trend data available`);
+          const emptyText = isPulse ? "No pulse readings yet" : "No blood pressure readings yet";
+          svg.innerHTML = `<title>No ${seriesName.toLowerCase()} trend data</title><text x="320" y="125" text-anchor="middle" fill="currentColor" opacity=".6">${emptyText}</text>`;
+          $("bp-st").innerHTML = "";
+          return;
+        }
+        const W = 640,
+          H = 250,
+          L = 52,
+          R = 14,
+          Tp = 14,
+          bottom = 36;
+        const bands = isPulse ? [[60, 100]] : [[60, 85], [90, 135]];
+        const values = isPulse
+          ? readings.map((reading) => reading.pulse)
+          : readings.flatMap((reading) => [reading.sys, reading.dia]);
+        const all = values.concat(bands.flat());
+        let min = Math.min(...all);
+        let max = Math.max(...all);
+        const padding = (max - min || 1) * 0.12;
+        min -= padding;
+        max += padding;
+        const x = (index) =>
+          L +
+          (readings.length === 1
+            ? (W - L - R) / 2
+            : (index * (W - L - R)) / (readings.length - 1));
+        const y = (value) => Tp + ((max - value) * (H - Tp - bottom)) / (max - min);
+        const pointValue = (reading) => (isPulse ? reading.pulse : null);
+        const dayCounts = new Map();
+        readings.forEach((reading) => {
+          const day = reading.datetime.slice(0, 10);
+          dayCounts.set(day, (dayCounts.get(day) || 0) + 1);
+        });
+        let markup = bands
+          .map(
+            ([low, high]) =>
+              `<rect x="${L}" y="${y(high)}" width="${W - L - R}" height="${Math.max(2, y(low) - y(high))}" fill="var(--band)"/>`,
+          )
+          .join("");
+        for (let index = 0; index <= 4; index++) {
+          const value = min + ((max - min) * index) / 4;
+          const yPos = y(value);
+          markup += `<line x1="${L}" x2="${W - R}" y1="${yPos}" y2="${yPos}" stroke="var(--mut)" stroke-opacity=".3"/><text x="${L - 6}" y="${yPos + 4}" text-anchor="end" font-size="11" fill="var(--mut)">${fmt(value)}</text>`;
+        }
+        const paths = isPulse
+          ? [
+              {
+                key: "pulse",
+                color: "var(--tx)",
+                label: "Pulse",
+                points: readings.map(pointValue),
+              },
+            ]
+          : [
+              {
+                key: "sys",
+                color: "var(--tx)",
+                label: "SYS",
+                points: readings.map((reading) => reading.sys),
+              },
+              {
+                key: "dia",
+                color: "var(--ac)",
+                label: "DIA",
+                points: readings.map((reading) => reading.dia),
+              },
+            ];
+        paths.forEach((path) => {
+          markup += `<polyline fill="none" stroke="${path.color}" stroke-width="3" points="${path.points.map((value, index) => `${x(index)},${y(value)}`).join(" ")}"/>`;
+          path.points.forEach((value, index) => {
+            const reading = readings[index];
+            const flag = BPDomain.flags(reading)[path.key];
+            markup += `<circle cx="${x(index)}" cy="${y(value)}" r="5" fill="${colOf(flag)}"><title>${formatBPDate(reading.datetime)}: ${path.label} ${fmt(value)}${flag ? ` ${flag}` : ""}</title></circle>`;
+          });
+        });
+        const step = Math.ceil(readings.length / 7);
+        readings.forEach((reading, index) => {
+          if (index % step !== 0 && index !== readings.length - 1) return;
+          const day = reading.datetime.slice(0, 10);
+          const label =
+            dayCounts.get(day) > 1
+              ? new Date(reading.datetime).toLocaleTimeString(undefined, {
+                  hour: "numeric",
+                  minute: "2-digit",
+                })
+              : fd(day);
+          markup += `<text x="${x(index)}" y="${H - 12}" text-anchor="middle" font-size="11" fill="var(--mut)">${esc(label)}</text>`;
+        });
+        svg.setAttribute("role", "img");
+        svg.setAttribute(
+          "aria-label",
+          `${seriesName} trend, ${readings.length} recorded ${readings.length === 1 ? "reading" : "readings"}`,
+        );
+        svg.innerHTML = `<title>${seriesName} trend</title>${markup}`;
+        if (isPulse) {
+          const last = readings[readings.length - 1];
+          const flag = BPDomain.flags(last).pulse;
+          $("bp-st").innerHTML = `<span>Pulse ${fmt(last.pulse)} ${flag || "OK"}</span><span>Normal band 60–100 bpm</span>`;
+          return;
+        }
+        const last = readings[readings.length - 1];
+        const lastFlags = BPDomain.flags(last);
+        const high = readings.filter(
+          (reading) => reading.sys >= 135 || reading.dia >= 85,
+        ).length;
+        const low = readings.filter(
+          (reading) => reading.sys < 90 || reading.dia < 60,
+        ).length;
+        $("bp-st").innerHTML = `<span>SYS ${last.sys} ${lastFlags.sys || "OK"}</span><span>DIA ${last.dia} ${lastFlags.dia || "OK"}</span><span>${BPDomain.category(last)}</span><span>High ${high}×</span><span>Low ${low}×</span>`;
+      }
+      $("bp-ts").onchange = bpChart;
+
       // list
       function list() {
         $("ls").innerHTML = E.length
@@ -305,8 +699,60 @@ const T = [
               .join("")
           : "<p class='rng'>No entries yet.</p>";
       }
+      function bpList() {
+        const newestFirst = [...B].reverse();
+        const visible = bpShowAll ? newestFirst : newestFirst.slice(0, 20);
+        $("bp-count-info").textContent = B.length
+          ? `${B.length} ${B.length === 1 ? "reading" : "readings"}`
+          : "No readings";
+        $("bp-show-all").hidden = B.length <= 20;
+        $("bp-show-all").textContent = bpShowAll ? "Show latest 20" : "Show all history";
+        $("bp-ls").innerHTML = visible.length
+          ? visible
+              .map((reading) => {
+                const flags = BPDomain.flags(reading);
+                const values = [
+                  `<span class="${flags.sys}">SYS ${reading.sys} ${flags.sys}</span>`,
+                  `<span class="${flags.dia}">DIA ${reading.dia} ${flags.dia}</span>`,
+                  reading.pulse == null
+                    ? ""
+                    : `<span class="${flags.pulse}">Pulse ${reading.pulse} ${flags.pulse}</span>`,
+                ].filter(Boolean);
+                const date = formatBPDate(reading.datetime);
+                return `<article class="bp-row" aria-label="Blood pressure reading from ${esc(date)}" style="border-bottom:2px solid var(--bd);padding:10px 0"><div class="row" style="justify-content:space-between"><div style="min-width:0;flex:1;overflow-wrap:anywhere"><strong>${esc(date)}</strong><div class="row">${values.join(" · ")}</div><div><span>${esc(BPDomain.category(reading))}</span> · ${esc(reading.arm)} arm · ${esc(reading.pos)}</div>${reading.tag ? `<div class="rng">${esc(reading.tag)}</div>` : ""}${reading.note ? `<div>${esc(reading.note)}</div>` : ""}</div><div class="row"><button type="button" class="s" data-bp-action="edit" data-id="${esc(reading.id)}" aria-label="Edit reading from ${esc(date)}">Edit</button><button type="button" class="s" data-bp-action="delete" data-id="${esc(reading.id)}" aria-label="Delete reading from ${esc(date)}">Delete</button></div></div></article>`;
+              })
+              .join("")
+          : "<p class='rng'>No blood pressure readings yet. Add one above.</p>";
+      }
+      $("bp-show-all").onclick = () => {
+        bpShowAll = !bpShowAll;
+        bpList();
+      };
+      $("bp-ls").addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-bp-action]");
+        if (!button) return;
+        if (button.dataset.bpAction === "edit") editBP(button.dataset.id);
+        else if (button.dataset.bpAction === "delete") deleteBP(button.dataset.id);
+      });
       const colOf = (f) =>
         f == "H" ? "var(--hi)" : f == "L" ? "var(--lo)" : "var(--ac)";
+      function bpDash() {
+        const latest = B[B.length - 1];
+        if (!latest) {
+          $("bp-sd").textContent = "";
+          $("bp-main").innerHTML =
+            "<p class='rng'>No blood pressure readings yet. Add one in the Blood pressure tab.</p>";
+          $("bp-avg").innerHTML = "";
+          return;
+        }
+        const flags = BPDomain.flags(latest);
+        $("bp-sd").textContent = "· " + formatBPDate(latest.datetime);
+        $("bp-main").innerHTML = `<div class="row"><strong class="${flags.sys}">SYS ${latest.sys}</strong><span>/</span><strong class="${flags.dia}">DIA ${latest.dia} mmHg</strong></div><div>Pulse ${latest.pulse == null ? "–" : `${latest.pulse} bpm${flags.pulse ? ` ${flags.pulse}` : ""}`}</div><div><strong>${esc(BPDomain.category(latest))}</strong> · ${esc(latest.arm)} arm</div><div>${esc(latest.pos)}</div>${latest.tag ? `<div class="rng">${esc(latest.tag)}</div>` : ""}`;
+        const average = BPDomain.trailingAverage(B);
+        $("bp-avg").innerHTML = average.count
+          ? `<strong>7-calendar-day average</strong><div>${Math.round(average.sys)}/${Math.round(average.dia)} mmHg${average.pulse == null ? "" : ` · ${Math.round(average.pulse)} bpm`}</div><div class="rng">From ${average.count} ${average.count === 1 ? "reading" : "readings"}</div>`
+          : "<p class='rng'>No readings in the past 7 calendar days.</p>";
+      }
       function snap() {
         const e = E[E.length - 1];
         if (!e) {
@@ -352,8 +798,18 @@ const T = [
         $("dn").innerHTML =
           `<svg viewBox="0 0 120 120" style="width:120px;margin:0 auto">${seg("var(--ac)", n)}${seg("var(--hi)", h)}${seg("var(--lo)", l)}<text x="60" y="58" text-anchor="middle" font-size="22" font-weight="700" fill="currentColor">${n}/${tot}</text><text x="60" y="74" text-anchor="middle" font-size="10" fill="var(--mut)">in range</text></svg><div class="chips row" style="justify-content:center;margin-top:6px"><span class="H">${h} high</span><span class="L">${l} low</span></div>`;
       }
+      function filterSparks(filter) {
+        document.querySelectorAll("[data-trend-type]").forEach((card) => {
+          card.hidden = filter !== "all" && card.dataset.trendType !== filter;
+        });
+        document.querySelectorAll(".trend-filter").forEach((button) => {
+          const isActive = button.dataset.trendFilter === filter;
+          button.classList.toggle("on", isActive);
+          button.setAttribute("aria-pressed", isActive ? "true" : "false");
+        });
+      }
       function spark() {
-        $("sp").innerHTML = TS.map((t) => {
+        const labSparks = TS.map((t) => {
           const p = E.filter((e) => e.v[t[0]] != null).map((e) => e.v[t[0]]);
           if (!p.length) return "";
           const all = p.concat([t[3], t[4]]);
@@ -367,90 +823,205 @@ const T = [
             Y = (v) => 4 + ((mx - v) * 32) / (mx - mn),
             last = p[p.length - 1],
             f = flag(last, t);
-          return `<button type="button" class="spark-card" data-test="${t[0]}" aria-label="Open ${t[1]} trend"><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span>${t[1]}</span><span class="${f}">${fmt(last)}</span></div><svg aria-hidden="true" viewBox="0 0 120 40"><rect x="0" y="${Y(t[4])}" width="120" height="${Math.max(1, Y(t[3]) - Y(t[4]))}" fill="var(--band)"/><polyline fill="none" stroke="var(--tx)" stroke-width="2" points="${p.map((v, i) => X(i) + "," + Y(v)).join(" ")}"/>${p.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.5" fill="${colOf(flag(v, t))}"/>`).join("")}</svg></button>`;
+          return `<button type="button" class="spark-card" data-trend-type="lab" data-test="${t[0]}" aria-label="Open ${t[1]} laboratory trend"><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span>${t[1]}</span><span class="trend-source">LAB</span></div><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span class="rng">Latest</span><span class="${f}">${fmt(last)}</span></div><svg aria-hidden="true" viewBox="0 0 120 40"><rect x="0" y="${Y(t[4])}" width="120" height="${Math.max(1, Y(t[3]) - Y(t[4]))}" fill="var(--band)"/><polyline fill="none" stroke="var(--tx)" stroke-width="2" points="${p.map((v, i) => X(i) + "," + Y(v)).join(" ")}"/>${p.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.5" fill="${colOf(flag(v, t))}"/>`).join("")}</svg></button>`;
         }).join("");
-        document.querySelectorAll(".spark-card").forEach((button) => {
+        const bpSparks = [
+          { key: "sys", label: "Systolic", series: "pressure", low: 90, high: 135 },
+          { key: "dia", label: "Diastolic", series: "pressure", low: 60, high: 85 },
+          { key: "pulse", label: "Pulse", series: "pulse", low: 60, high: 100 },
+        ]
+          .map((metric) => {
+            const readings = B.filter(
+              (reading) => reading[metric.key] != null,
+            );
+            const values = readings.map((reading) => reading[metric.key]);
+            if (!values.length)
+              return `<button type="button" class="spark-card bp-spark-card" data-trend-type="bp" data-bp-series="${metric.series}" aria-label="Open ${metric.label} blood pressure trend"><div class="row" style="justify-content:space-between;font-size:.78rem"><span>${metric.label}</span><span class="trend-source">BP</span></div><span class="rng">No readings yet</span></button>`;
+            const all = values.concat([metric.low, metric.high]);
+            let min = Math.min(...all);
+            let max = Math.max(...all);
+            const padding = (max - min || 1) * 0.1;
+            min -= padding;
+            max += padding;
+            const x = (index) =>
+              6 + (values.length === 1 ? 54 : (index * 108) / (values.length - 1));
+            const y = (value) => 4 + ((max - value) * 32) / (max - min);
+            const last = readings[readings.length - 1];
+            const lastFlag = BPDomain.flags(last)[metric.key];
+            const points = values.map((value, index) => `${x(index)},${y(value)}`);
+            return `<button type="button" class="spark-card bp-spark-card" data-trend-type="bp" data-bp-series="${metric.series}" aria-label="Open ${metric.label} blood pressure trend"><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span>${metric.label}</span><span class="trend-source">BP</span></div><div class="row" style="justify-content:space-between;font-size:.78rem;gap:4px"><span class="rng">Latest</span><span class="${lastFlag}">${fmt(values[values.length - 1])}</span></div><svg aria-hidden="true" viewBox="0 0 120 40"><rect x="0" y="${y(metric.high)}" width="120" height="${Math.max(1, y(metric.low) - y(metric.high))}" fill="var(--band)"/><polyline fill="none" stroke="var(--tx)" stroke-width="2" points="${points.join(" ")}"/>${values.map((value, index) => `<circle cx="${x(index)}" cy="${y(value)}" r="2.5" fill="${colOf(BPDomain.flags(readings[index])[metric.key])}"/>`).join("")}</svg></button>`;
+          })
+          .join("");
+        $("sp").innerHTML = labSparks + bpSparks;
+        filterSparks("all");
+        document.querySelectorAll(".trend-filter").forEach((button) => {
+          button.onclick = () => filterSparks(button.dataset.trendFilter);
+        });
+        document.querySelectorAll(".spark-card[data-test]").forEach((button) => {
           button.onclick = () => {
             $("ts").value = button.dataset.test;
             chart();
             $("ch").scrollIntoView({ behavior: "smooth", block: "center" });
           };
         });
+        document.querySelectorAll(".bp-spark-card").forEach((button) => {
+          button.onclick = () => {
+            $("bp-ts").value = button.dataset.bpSeries;
+            bpChart();
+            $("bp-ch").scrollIntoView({ behavior: "smooth", block: "center" });
+          };
+        });
       }
       function critBanner() {
         const el = $("crit");
         const e = E[E.length - 1];
-        if (!e) { el.hidden = true; return; }
-        const krit = critChecks(e.v);
-        if (!krit.length) { el.hidden = true; return; }
-        el.innerHTML = `<strong>Critical values in latest entry (${fd(e.date)})</strong><ul>${krit.map((k) => `<li>${k}</li>`).join("")}</ul>`;
+        const alerts = e ? critChecks(e.v) : [];
+        const latestBP = B[B.length - 1];
+        if (latestBP) {
+          const crisis = latestBP.sys >= 180 || latestBP.dia >= 120;
+          const severeLow = latestBP.sys < 90 || latestBP.dia < 60;
+          if (crisis || severeLow) {
+            const reason = crisis ? "hypertensive crisis range" : "severe low range";
+            alerts.push(
+              `Blood pressure (${formatBPDate(latestBP.datetime)}): ${latestBP.sys}/${latestBP.dia} mmHg${latestBP.pulse == null ? "" : `, pulse ${latestBP.pulse} bpm`} — ${reason}`,
+            );
+          }
+        }
+        if (!alerts.length) {
+          el.hidden = true;
+          return;
+        }
+        el.innerHTML = `<strong>Critical values in latest results</strong><ul>${alerts.map((alert) => `<li>${esc(alert)}</li>`).join("")}</ul>`;
         el.hidden = false;
       }
       function render() {
         critBanner();
+        bpDash();
         snap();
         spark();
         cmp();
         chart();
+        bpChart();
         list();
+        bpList();
       }
 
-      // export/import (both tabs)
-            $("ex-entry").onclick = () => {
-              const a = document.createElement("a");
-              a.href = URL.createObjectURL(
-                new Blob([JSON.stringify(E, null, 1)], { type: "application/json" }),
-              );
-              a.download = "lab-results.json";
-              a.click();
-            };
-            $("ex-dash").onclick = () => {
+      function exportBackup() {
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(
-          new Blob([JSON.stringify(E, null, 1)], { type: "application/json" }),
+        const url = URL.createObjectURL(
+          new Blob([JSON.stringify({ labs: E, bp: B }, null, 1)], {
+            type: "application/json",
+          }),
         );
+        a.href = url;
         a.download = "lab-results.json";
         a.click();
-      };
-            $("im-entry").onchange = (e) => {
-        const f = e.target.files[0];
-        if (!f) return;
-        const r = new FileReader();
-        r.onload = () => {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      ["ex-entry", "ex-dash", "ex-bp"].forEach((id) => {
+        $(id).onclick = exportBackup;
+      });
+
+      function importBackup(input) {
+        const file = input.files[0];
+        input.value = "";
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          let data;
           try {
-            const d = JSON.parse(r.result);
-            if (!Array.isArray(d)) throw 0;
-            if (confirm("Replace current data with imported file?")) {
-              E = d;
-              save();
-              render();
-            }
-          } catch (x) {
-            toast("Import failed: choose a valid lab-results JSON file", "error");
+            if (typeof reader.result !== "string") throw new Error("File was not text.");
+            data = JSON.parse(reader.result);
+          } catch (error) {
+            toast("Import failed: choose a valid JSON backup.", "error");
+            return;
           }
+          const legacy = Array.isArray(data);
+          if (
+            !legacy &&
+            (!data ||
+              typeof data !== "object" ||
+              !Array.isArray(data.labs) ||
+              !Array.isArray(data.bp))
+          ) {
+            toast("Import failed: backup must contain labs and BP reading lists.", "error");
+            return;
+          }
+          const importedLabs = legacy ? data : data.labs;
+          const importedBP = legacy ? B : BPDomain.sanitizeReadings(data.bp);
+          const skippedBP = legacy ? 0 : data.bp.length - importedBP.length;
+          if (
+            !importedLabs.every(
+              (entry) =>
+                entry &&
+                typeof entry === "object" &&
+                typeof entry.date === "string" &&
+                !Number.isNaN(Date.parse(`${entry.date}T00:00`)) &&
+                entry.v &&
+                typeof entry.v === "object" &&
+                !Array.isArray(entry.v),
+            )
+          ) {
+            toast("Import failed: lab entries must include a valid date and values.", "error");
+            return;
+          }
+          const message = legacy
+            ? "Replace current lab results only? Existing BP readings will be kept."
+            : "Replace current lab results and blood pressure readings?";
+          if (!confirm(message)) return;
+
+          let oldLabs;
+          let oldBP;
+          try {
+            oldLabs = localStorage.getItem("labs");
+            if (!legacy) oldBP = localStorage.getItem("bp");
+          } catch (error) {
+            console.error(error);
+            toast("Import failed: this browser could not read the current backup.", "error");
+            return;
+          }
+          try {
+            localStorage.setItem("labs", JSON.stringify(importedLabs));
+            if (!legacy) localStorage.setItem("bp", JSON.stringify(importedBP));
+          } catch (error) {
+            try {
+              if (oldLabs == null) localStorage.removeItem("labs");
+              else localStorage.setItem("labs", oldLabs);
+              if (!legacy) {
+                if (oldBP == null) localStorage.removeItem("bp");
+                else localStorage.setItem("bp", oldBP);
+              }
+            } catch (restoreError) {
+              console.error("Could not restore the previous backup after import failed.", restoreError);
+            }
+            console.error(error);
+            toast("Import failed: this browser could not save the backup.", "error");
+            return;
+          }
+          E = importedLabs;
+          E.sort((a, b) => a.date.localeCompare(b.date));
+          if (!legacy) {
+            B = importedBP;
+            sortBP();
+          }
+          render();
+          if (skippedBP)
+            toast(
+              `Imported backup; skipped ${skippedBP} invalid BP ${skippedBP === 1 ? "reading" : "readings"}.`,
+              "warning",
+            );
+          else toast("Backup imported", "success");
         };
-        r.readAsText(f);
-      };
-                  $("im-dash").onchange = (e) => {
-                    const f = e.target.files[0];
-                    if (!f) return;
-                    const r = new FileReader();
-                    r.onload = () => {
-                      try {
-                        const d = JSON.parse(r.result);
-                        if (!Array.isArray(d)) throw 0;
-                        if (confirm("Replace current data with imported file?")) {
-                          E = d;
-                          save();
-                          render();
-                        }
-                      } catch (x) {
-                        toast("Import failed: choose a valid lab-results JSON file", "error");
-                      }
-                    };
-                    r.readAsText(f);
-                  };
+        reader.onerror = () => toast("Import failed: the selected file could not be read.", "error");
+        reader.readAsText(file);
+      }
+      ["im-entry", "im-dash", "im-bp"].forEach((id) => {
+        $(id).onchange = (event) => importBackup(event.currentTarget);
+      });
+
+      loadBP();
       clearForm();
+      clearBPForm();
       save();
       render();
       tab("dash");
