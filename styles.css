@@ -367,6 +367,34 @@ table caption {
   background: var(--onbg);
   color: var(--ontx);
 }
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.trend-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.trend-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  flex: none;
+  border-radius: 50%;
+}
+.trend-dot.normal {
+  background: var(--ac);
+}
+.trend-dot.high {
+  background: var(--hi);
+}
+.trend-dot.low {
+  background: var(--lo);
+}
 .trend-source {
   display: inline-block;
   border: 2px solid var(--bd);
