@@ -159,6 +159,9 @@ main > .sub {
   flex-wrap: wrap;
   align-items: center;
 }
+.row > label.row {
+  min-width: 0;
+}
 button,
 input,
 select {
@@ -167,6 +170,10 @@ select {
   background: var(--card);
   border: 3px solid var(--bd);
   padding: 7px 10px;
+}
+input[type="file"] {
+  min-width: 0;
+  max-width: 100%;
 }
 input:focus,
 select:focus,
